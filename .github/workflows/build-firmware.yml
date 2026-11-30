@@ -1,0 +1,58 @@
+name: Build 1.75 firmware flasher package
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install arduino-cli
+        run: |
+          mkdir -p "$HOME/bin"
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR="$HOME/bin" sh
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Configure ESP32 board manager
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+
+      - name: Install ESP32 core 3.3.10
+        run: |
+          arduino-cli core install esp32:esp32@3.3.10
+          arduino-cli core list
+
+      - name: Compile firmware
+        working-directory: firmware
+        run: |
+          python3 build.py --jobs 4
+          echo "=== 编译产物 ==="
+          ls -la dist/175/panel0/
+
+      - name: Download esptool Windows binary
+        run: |
+          mkdir -p tools-win
+          curl -fsSL -o esptool.zip https://github.com/espressif/esptool/releases/download/v4.7.0/esptool-v4.7.0-win64.zip
+          unzip -o esptool.zip -d tools-win
+          find tools-win -name 'esptool.exe' -exec cp {} tools-win/esptool.exe \;
+          ls -la tools-win/
+
+      - name: Package Windows flasher
+        working-directory: firmware
+        run: |
+          python3 package_flasher.py --tools-dir ../tools-win
+          echo "=== 打包产物 ==="
+          ls -la ../output/firmware/7.12.10-phone.8/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MotoNav-1.75-v7.12.10-phone.8-Universal-Flasher
+          path: |
+            output/firmware/7.12.10-phone.8/*.zip
+          if-no-files-found: error
